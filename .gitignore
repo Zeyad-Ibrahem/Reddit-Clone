@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+token.md
+*.pem
+*.key
+npm-debug.log*
+/reddit-clone-backend/uploads/
