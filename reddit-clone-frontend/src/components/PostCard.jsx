@@ -74,8 +74,6 @@ export default function PostCard({ post, preview = false, onDeleted }) {
 
   return (
     <article className="card post-card">
-      <VoteButtons post={post} />
-
       <div className="post-main">
         <p className="post-meta">
           <img src={getAvatarUrl(post.author?.avatar)} alt="" className="avatar-xs" />
@@ -96,6 +94,7 @@ export default function PostCard({ post, preview = false, onDeleted }) {
         )}
 
         <div className="post-actions">
+          <VoteButtons post={post} />
           <Link to={postUrl} className="action-btn"><CommentIcon /> {commentLabel(post.commentCount)}</Link>
           <button className="action-btn" onClick={summarize} disabled={summarizing}>
             <SparkIcon /> {summarizing ? 'Summarizing...' : 'Summarize'}
