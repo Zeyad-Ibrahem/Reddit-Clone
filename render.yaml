@@ -2,6 +2,7 @@ services:
   - type: web
     name: reddit-clone-api
     runtime: docker
+    plan: free
     rootDir: reddit-clone-backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /
