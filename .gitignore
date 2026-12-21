@@ -9,3 +9,4 @@ token.md
 *.key
 npm-debug.log*
 /reddit-clone-backend/uploads/
+seed_data.py

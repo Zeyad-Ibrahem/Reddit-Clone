@@ -1,18 +1,14 @@
-# Use a lightweight version of Node.js
-FROM node:18-alpine
+FROM node:22-slim
 
-# Set the working directory inside the container
 WORKDIR /app
 
-# Copy package.json and install dependencies
 COPY package*.json ./
-RUN npm install
+RUN npm ci --omit=dev
 
-# Copy all your backend code into the container
 COPY . .
 
-# Expose the port your server.js uses
+ENV NODE_ENV=production
+USER node
 EXPOSE 5000
 
-# The command to start your backend
-CMD ["npm", "start"]
+CMD ["node", "server.js"]
