@@ -1,0 +1,512 @@
+openapi: 3.0.3
+info:
+  title: Reddit Clone API
+  version: 1.0.0
+  description: |
+    REST API for the Reddit clone. Every error response has the shape `{ "message": "..." }`.
+    Bad ids and validation errors return 400, a missing or invalid token returns 401,
+    a forbidden action returns 403, a missing resource returns 404 and a duplicate
+    username, email or community name returns 409.
+
+    Real-time chat uses Socket.IO on the same host, described at the end of this file.
+servers:
+  - url: http://localhost:5000
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, description: MongoDB ObjectId }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Sort:
+      name: sort
+      in: query
+      schema: { type: string, enum: [new, top], default: new }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        message: { type: string }
+    Account:
+      type: object
+      properties:
+        _id: { type: string }
+        username: { type: string, pattern: '^\w{3,20}$', description: '"profile" is reserved' }
+        email: { type: string, format: email }
+        avatar: { type: string }
+        bio: { type: string, maxLength: 300 }
+    PublicUser:
+      type: object
+      properties:
+        _id: { type: string }
+        username: { type: string }
+        avatar: { type: string }
+        bio: { type: string }
+        createdAt: { type: string, format: date-time }
+    Session:
+      type: object
+      properties:
+        token: { type: string }
+        user: { $ref: '#/components/schemas/Account' }
+    Community:
+      type: object
+      properties:
+        _id: { type: string }
+        name: { type: string, pattern: '^\w{3,21}$' }
+        description: { type: string, maxLength: 500 }
+        creator:
+          oneOf:
+            - { type: string }
+            - { type: object, properties: { _id: { type: string }, username: { type: string } } }
+        members: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+    Membership:
+      type: object
+      properties:
+        community:
+          type: object
+          properties:
+            _id: { type: string }
+            name: { type: string }
+            members: { type: array, items: { type: string } }
+        isMember: { type: boolean }
+    Media:
+      type: object
+      properties:
+        type: { type: string, enum: [image, video] }
+        url: { type: string }
+    Post:
+      type: object
+      properties:
+        _id: { type: string }
+        title: { type: string, maxLength: 300 }
+        content: { type: string, maxLength: 40000 }
+        community: { type: object, properties: { _id: { type: string }, name: { type: string }, creator: { type: string } } }
+        author: { type: object, properties: { _id: { type: string }, username: { type: string }, avatar: { type: string } } }
+        media: { type: array, items: { $ref: '#/components/schemas/Media' } }
+        score: { type: integer, description: Upvotes minus downvotes }
+        myVote: { type: integer, enum: [-1, 0, 1], description: The caller's vote, 0 when logged out }
+        commentCount: { type: integer, description: Only in list responses }
+        createdAt: { type: string, format: date-time }
+    PostPage:
+      type: object
+      properties:
+        posts: { type: array, items: { $ref: '#/components/schemas/Post' } }
+        page: { type: integer }
+        totalPages: { type: integer }
+        total: { type: integer }
+    Comment:
+      type: object
+      properties:
+        _id: { type: string }
+        text: { type: string, maxLength: 10000, description: '"[deleted]" when the author deleted it' }
+        author: { nullable: true, type: object, properties: { _id: { type: string }, username: { type: string }, avatar: { type: string } } }
+        post: { type: string }
+        parentComment: { type: string, nullable: true }
+        deleted: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    Message:
+      type: object
+      properties:
+        _id: { type: string }
+        sender: { type: string }
+        receiver: { type: string }
+        text: { type: string, maxLength: 2000 }
+        createdAt: { type: string, format: date-time }
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email, password]
+              properties:
+                username: { type: string, pattern: '^\w{3,20}$', description: '"profile" is reserved' }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        '201': { description: Account created }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and receive a token valid for one day
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        '200': { description: Logged in, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /api/users/profile:
+    get:
+      tags: [Users]
+      summary: The logged-in user's account
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Account, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Users]
+      summary: Update username, email, bio or avatar
+      description: Returns a fresh token because the token carries the username.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                username: { type: string }
+                email: { type: string }
+                bio: { type: string }
+                avatar: { type: string, format: binary, description: JPG or PNG up to 5 MB }
+      responses:
+        '200': { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /api/users/{username}:
+    get:
+      tags: [Users]
+      summary: Public profile
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Profile, content: { application/json: { schema: { $ref: '#/components/schemas/PublicUser' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/communities:
+    get:
+      tags: [Communities]
+      summary: List all communities
+      responses:
+        '200': { description: Communities, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Community' } } } } }
+    post:
+      tags: [Communities]
+      summary: Create a community; the creator becomes its moderator and first member
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                description: { type: string }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Community' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /api/communities/{id}:
+    get:
+      tags: [Communities]
+      summary: One community
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Community, content: { application/json: { schema: { $ref: '#/components/schemas/Community' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/communities/{id}/join:
+    post:
+      tags: [Communities]
+      summary: Join a community (safe to repeat)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Joined, content: { application/json: { schema: { $ref: '#/components/schemas/Membership' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/communities/{id}/leave:
+    post:
+      tags: [Communities]
+      summary: Leave a community; the moderator cannot leave their own
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Left, content: { application/json: { schema: { $ref: '#/components/schemas/Membership' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/posts:
+    get:
+      tags: [Posts]
+      summary: Home feed, ten posts per page
+      parameters:
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Page'
+        - { name: feed, in: query, schema: { type: string, enum: [joined] }, description: Only posts from joined communities; needs a token }
+      responses:
+        '200': { description: Page of posts, content: { application/json: { schema: { $ref: '#/components/schemas/PostPage' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Posts]
+      summary: Create a post in a community the caller has joined
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, communityId]
+              properties:
+                title: { type: string }
+                content: { type: string }
+                communityId: { type: string }
+                media: { type: array, maxItems: 5, items: { type: string, format: binary }, description: 'JPG or PNG up to 10 MB, MP4 or MOV up to 50 MB' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/posts/community/{id}:
+    get:
+      tags: [Posts]
+      summary: Posts in one community
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200': { description: Page of posts, content: { application/json: { schema: { $ref: '#/components/schemas/PostPage' } } } }
+
+  /api/posts/user/{username}:
+    get:
+      tags: [Posts]
+      summary: Posts by one user
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200': { description: Page of posts, content: { application/json: { schema: { $ref: '#/components/schemas/PostPage' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/posts/{id}:
+    get:
+      tags: [Posts]
+      summary: One post with its community members
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Post, content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Posts]
+      summary: Edit title or content (author only); an empty content clears the body
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                content: { type: string }
+      responses:
+        '200': { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/Post' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Posts]
+      summary: Delete a post with its comments and uploaded media (author or community moderator)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Deleted }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/posts/{id}/vote:
+    post:
+      tags: [Posts]
+      summary: Upvote (1), downvote (-1) or remove the vote (0)
+      description: One atomic database update, so a user holds at most one vote even under concurrent requests.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: integer, enum: [-1, 0, 1] }
+      responses:
+        '200':
+          description: New score
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  _id: { type: string }
+                  score: { type: integer }
+                  myVote: { type: integer }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/posts/{id}/summarize:
+    get:
+      tags: [Posts]
+      summary: AI summary of the post (Gemini 3.5 Flash-Lite)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  originalId: { type: string }
+                  summary: { type: string }
+        '404': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+
+  /api/comments/post/{postId}:
+    get:
+      tags: [Comments]
+      summary: All comments of a post, oldest first; build the tree from parentComment
+      parameters:
+        - { name: postId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Comments, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Comment' } } } } }
+    post:
+      tags: [Comments]
+      summary: Comment or reply; only members of the post's community
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: postId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+                parentCommentId: { type: string, nullable: true }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Comment' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/comments/{id}:
+    put:
+      tags: [Comments]
+      summary: Edit a comment (author only)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: { type: string }
+      responses:
+        '200': { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/Comment' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Comments]
+      summary: Delete a comment
+      description: |
+        The author's delete leaves "[deleted]" in place when the comment has replies, and removes it
+        when it has none. The community moderator's removal deletes the comment and its whole reply thread.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Deleted }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/chat/{otherUserId}:
+    get:
+      tags: [Chat]
+      summary: The latest 200 messages between the caller and another user, oldest first
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: otherUserId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Messages, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Message' } } } } }
+        '400': { $ref: '#/components/responses/Error' }
+
+  /api/search:
+    get:
+      tags: [Search]
+      summary: Up to five users and five communities whose name contains the query
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Matches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users: { type: array, items: { $ref: '#/components/schemas/PublicUser' } }
+                  communities: { type: array, items: { $ref: '#/components/schemas/Community' } }
+
+  /api/news/trending:
+    get:
+      tags: [News]
+      summary: Fixed sample headlines for the sidebar
+      responses:
+        '200': { description: Headlines }
+
+x-socket-events:
+  connection: 'io(API_URL, { auth: { token } }). A missing or invalid token is refused with "Unauthorized".'
+  send_message:
+    direction: client to server
+    payload: '{ receiverId: string, text: string (1-2000 characters) }'
+    acknowledgement: '{ ok: true } or { error: string }'
+  receive_message:
+    direction: server to the sender and the receiver
+    payload: Message
+  new_message_notification:
+    direction: server to the receiver
+    payload: '{ senderId, senderUsername, text }'

@@ -6,7 +6,7 @@ const User = require('../models/User');
 const Community = require('../models/Community');
 const auth = require('../middleware/auth');
 const optionalAuth = require('../middleware/optionalAuth');
-const { postMediaUpload, mediaFromFiles, deleteMedia } = require('../services/uploads');
+const { postMediaUpload, uploadPostFile, removeLocalFiles, deleteMedia } = require('../services/uploads');
 const { summarizePost } = require('../services/summarizer');
 
 const router = express.Router();
@@ -59,22 +59,29 @@ async function canRemove(post, userId) {
 }
 
 router.post('/', auth, postMediaUpload.array('media', MAX_MEDIA_FILES), async (req, res) => {
-  const { title, content, communityId } = req.body;
-  if (!(await Community.exists({ _id: communityId }))) {
-    return res.status(404).json({ message: 'Community not found' });
-  }
-  if (!(await Community.isMember(communityId, req.user.id))) {
-    return res.status(403).json({ message: 'Join this community to post' });
-  }
+  const files = req.files || [];
+  const uploaded = [];
+  try {
+    const { title, content, communityId } = req.body;
+    if (!(await Community.exists({ _id: communityId }))) {
+      return res.status(404).json({ message: 'Community not found' });
+    }
+    if (!(await Community.isMember(communityId, req.user.id))) {
+      return res.status(403).json({ message: 'Join this community to post' });
+    }
 
-  const post = await Post.create({
-    title,
-    content,
-    community: communityId,
-    author: req.user.id,
-    media: mediaFromFiles(req.files)
-  });
-  res.status(201).json(post.toViewerJSON(req.user.id));
+    const post = new Post({ title, content, community: communityId, author: req.user.id });
+    await post.validate();
+    for (const file of files) uploaded.push(await uploadPostFile(file));
+    post.media = uploaded;
+    await post.save();
+    res.status(201).json(post.toViewerJSON(req.user.id));
+  } catch (error) {
+    await deleteMedia(uploaded);
+    throw error;
+  } finally {
+    await removeLocalFiles(files);
+  }
 });
 
 router.get('/', optionalAuth, async (req, res) => {
