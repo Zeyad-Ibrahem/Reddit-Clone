@@ -1,21 +1,18 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { onSessionExpired } from '../api/client';
 import { AuthContext } from './auth-context';
 
-// 1. Create the Context
+function storedUser() {
+  const saved = localStorage.getItem('user');
+  return saved ? JSON.parse(saved) : null;
+}
 
-// 2. Create the Provider Component
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    const storedUser = localStorage.getItem('user');
-    return storedUser ? JSON.parse(storedUser) : null;
-  });
+  const navigate = useNavigate();
+  const [user, setUser] = useState(storedUser);
+  const [token, setToken] = useState(() => localStorage.getItem('token'));
 
-  // Initialize token from localStorage if it exists
-  const [token, setToken] = useState(localStorage.getItem('token') || null);
-
-  // When the app loads, check if we have user data saved in localStorage
-
-  // The login function saves data to state AND localStorage so it persists on refresh
   const login = (userData, authToken) => {
     setUser(userData);
     setToken(authToken);
@@ -23,13 +20,17 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('token', authToken);
   };
 
-  // The logout function clears everything
-  const logout = () => {
+  const logout = useCallback(() => {
     setUser(null);
     setToken(null);
     localStorage.removeItem('user');
     localStorage.removeItem('token');
-  };
+  }, []);
+
+  useEffect(() => onSessionExpired(() => {
+    logout();
+    navigate('/login', { state: { expired: true, from: window.location.pathname } });
+  }), [logout, navigate]);
 
   return (
     <AuthContext.Provider value={{ user, token, login, logout }}>

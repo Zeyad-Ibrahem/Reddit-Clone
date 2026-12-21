@@ -1,29 +1,20 @@
 const jwt = require('jsonwebtoken');
 
-module.exports = function (req, res, next) {
-  // 1. Get the token from the request header
-  // Standard format is "Bearer <token>"
-  const authHeader = req.header('Authorization');
-  if (!authHeader) {
-    return res.status(401).json({ message: 'Access denied. No token provided.' });
-  }
+function readBearerToken(req) {
+  const [scheme, token] = (req.header('Authorization') || '').split(' ');
+  return scheme === 'Bearer' ? token : null;
+}
 
-  // Extract the actual token string
-  const token = authHeader.split(' ')[1];
-  if (!token) {
-    return res.status(401).json({ message: 'Access denied. Malformed token.' });
-  }
+function auth(req, res, next) {
+  const token = readBearerToken(req);
+  if (!token) return res.status(401).json({ message: 'Access denied. No token provided.' });
 
   try {
-    // 2. Verify the token using our secret key
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    // 3. Attach the decoded user payload (id, username) to the request object
-    req.user = decoded;
-
-    // 4. Move to the next middleware or the actual route handler
+    req.user = jwt.verify(token, process.env.JWT_SECRET);
     next();
-  } catch (error) {
-    res.status(400).json({ message: 'Invalid token.' });
+  } catch {
+    res.status(401).json({ message: 'Invalid or expired token.' });
   }
-};
+}
+
+module.exports = auth;

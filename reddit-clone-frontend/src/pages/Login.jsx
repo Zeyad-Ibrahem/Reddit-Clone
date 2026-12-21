@@ -1,42 +1,42 @@
-import { useState, useContext } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import axios from 'axios';
+import { useContext, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/auth-context';
+import { api, messageFrom } from '../api/client';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useContext(AuthContext);
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
+  const submit = async (event) => {
+    event.preventDefault();
     try {
-      const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/auth/login`, { email, password });
-      login(response.data.user, response.data.token);
-      navigate('/');
+      const { data } = await api.post('/api/auth/login', { email, password });
+      login(data.user, data.token);
+      navigate(location.state?.from ?? '/', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid credentials');
+      setError(messageFrom(err, 'Could not log in'));
     }
   };
 
   return (
-    <div className="auth-container">
-      <div className="auth-card">
-        <h2>Log In</h2>
-        <p className="auth-subtitle">By continuing, you agree to our User Agreement and Privacy Policy.</p>
-        {error && <div className="error-message">{error}</div>}
+    <div className="form-page">
+      <div className="card form-card">
+        <h2>Log in</h2>
+        {location.state?.registered && <p className="success-message">Account created. You can log in now.</p>}
+        {location.state?.expired && <p className="notice">Your session expired. Please log in again.</p>}
+        {error && <p className="error-message">{error}</p>}
 
-        <form onSubmit={handleLogin} className="auth-form">
+        <form onSubmit={submit} className="stack-form">
           <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
           <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <button type="submit" className="btn-primary full-width">Log In</button>
+          <button type="submit" className="btn-primary">Log in</button>
         </form>
 
-        <p className="auth-switch">
-          New to Reddit? <Link to="/register">Sign Up</Link>
-        </p>
+        <p className="form-switch">New here? <Link to="/register">Sign up</Link></p>
       </div>
     </div>
   );

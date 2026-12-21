@@ -1,41 +1,40 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import axios from 'axios';
+import { Link, useNavigate } from 'react-router-dom';
+import { api, messageFrom } from '../api/client';
+
+const EMPTY_FORM = { username: '', email: '', password: '' };
 
 export default function Register() {
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
-  const handleRegister = async (e) => {
-    e.preventDefault();
+  const update = (field) => (event) => setForm({ ...form, [field]: event.target.value });
+
+  const submit = async (event) => {
+    event.preventDefault();
     try {
-      await axios.post(`${import.meta.env.VITE_API_URL}/api/auth/register`, { username, email, password });
-      navigate('/login');
+      await api.post('/api/auth/register', form);
+      navigate('/login', { state: { registered: true } });
     } catch (err) {
-      setError(err.response?.data?.message || 'Registration failed');
+      setError(messageFrom(err, 'Could not create the account'));
     }
   };
 
   return (
-    <div className="auth-container">
-      <div className="auth-card">
-        <h2>Sign Up</h2>
-        <p className="auth-subtitle">By continuing, you agree to our User Agreement and Privacy Policy.</p>
-        {error && <div className="error-message">{error}</div>}
+    <div className="form-page">
+      <div className="card form-card">
+        <h2>Sign up</h2>
+        {error && <p className="error-message">{error}</p>}
 
-        <form onSubmit={handleRegister} className="auth-form">
-          <input type="text" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} required />
-          <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <button type="submit" className="btn-primary full-width">Sign Up</button>
+        <form onSubmit={submit} className="stack-form">
+          <input placeholder="Username" value={form.username} onChange={update('username')} pattern="\w{3,20}" title="3-20 letters, numbers or underscores" required />
+          <input type="email" placeholder="Email" value={form.email} onChange={update('email')} required />
+          <input type="password" placeholder="Password (8+ characters)" value={form.password} onChange={update('password')} minLength={8} required />
+          <button type="submit" className="btn-primary">Sign up</button>
         </form>
 
-        <p className="auth-switch">
-          Already a redditor? <Link to="/login">Log In</Link>
-        </p>
+        <p className="form-switch">Already have an account? <Link to="/login">Log in</Link></p>
       </div>
     </div>
   );
