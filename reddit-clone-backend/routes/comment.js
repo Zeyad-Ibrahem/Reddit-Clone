@@ -40,7 +40,7 @@ router.get('/post/:postId', async (req, res) => {
 });
 
 router.put('/:id', auth, async (req, res) => {
-  const comment = await Comment.findOne({ _id: req.params.id, deleted: false });
+  const comment = await Comment.findOne({ _id: req.params.id, deleted: { $ne: true } });
   if (!comment) return res.status(404).json({ message: 'Comment not found' });
   if (comment.author.toString() !== req.user.id) {
     return res.status(403).json({ message: 'Only the author can edit this comment' });

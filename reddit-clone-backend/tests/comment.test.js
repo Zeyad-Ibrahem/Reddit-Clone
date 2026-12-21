@@ -67,6 +67,17 @@ describe('comments', { skip: skipWithoutDatabase }, () => {
     assert.equal(response.status, 403);
   });
 
+  test('legacy comments without a deleted field can still be edited', async () => {
+    const created = await comment(people.member, 'Legacy comment');
+    const id = (await Comment.findById(created.body._id))._id;
+    await Comment.collection.updateOne({ _id: id }, { $unset: { deleted: '' } });
+    const response = await app.api('PUT', `/api/comments/${id}`, {
+      user: people.member, body: { text: 'Updated legacy comment' }
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.text, 'Updated legacy comment');
+  });
+
   test('the moderator removes a comment together with its whole reply thread', async () => {
     const root = await comment(people.member, 'Root');
     const reply = await comment(people.otherMember, 'Reply', root.body._id);
