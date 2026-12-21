@@ -40,7 +40,7 @@ export default function VoteButtons({ post }) {
   };
 
   return (
-    <div className="vote-column">
+    <div className="vote-pill">
       <button
         className={`vote-btn ${vote.myVote === 1 ? 'upvoted' : ''}`}
         aria-label="Upvote"
