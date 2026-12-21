@@ -25,3 +25,11 @@ export function SparkIcon() {
 export function BellIcon() {
   return <Icon><path d="M10 18a2 2 0 0 0 2-2H8a2 2 0 0 0 2 2zm6-5V9a6 6 0 0 0-5-5.9V2H9v1.1A6 6 0 0 0 4 9v4l-2 2v1h16v-1l-2-2z" /></Icon>;
 }
+
+export function HomeIcon() {
+  return <Icon><path d="M10 2 2 9v9h6v-5h4v5h6V9l-8-7z" /></Icon>;
+}
+
+export function PlusIcon() {
+  return <Icon><path d="M9 3h2v6h6v2h-6v6H9v-6H3V9h6V3z" /></Icon>;
+}

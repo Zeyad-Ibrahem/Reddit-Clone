@@ -40,6 +40,7 @@ export default function SearchBox() {
 
   return (
     <div className="search" ref={boxRef}>
+      <span className="logo-mark search-logo" aria-hidden="true" />
       <input
         type="search"
         placeholder="Search communities and users"

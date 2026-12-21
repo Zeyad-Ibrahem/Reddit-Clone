@@ -17,7 +17,6 @@ export default function Navbar() {
   return (
     <nav className="navbar">
       <Link to="/" className="navbar-logo">
-        <span className="logo-mark" aria-hidden="true" />
         <span className="logo-text">reddit</span>
       </Link>
 
@@ -27,7 +26,6 @@ export default function Navbar() {
         {user ? (
           <>
             <Link to="/create-post" className="btn-ghost">+ Create</Link>
-            <Link to="/create-community" className="btn-ghost">New community</Link>
             <NotificationBell token={token} />
             <Link to="/profile" className="navbar-user">
               <img src={getAvatarUrl(user.avatar)} alt="" className="avatar-sm" />
