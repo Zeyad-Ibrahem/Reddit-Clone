@@ -4,9 +4,9 @@ The app has three parts: MongoDB Atlas (database), Render (API and sockets), Ver
 
 ## 1. Database (Atlas)
 
-1. Create a database user with a simple password (letters and numbers).
-2. Network Access: add `0.0.0.0/0` so the hosted API can connect.
-3. Copy the connection string and add a database name, for example `.../redditclone?retryWrites=true&w=majority`.
+1. Create a dedicated database user with a unique, strong password and access only to the application's database.
+2. In Network Access, allow the backend host's outbound IP addresses. Keep the allowlist as narrow as your hosting setup supports.
+3. Copy the connection string and add a database name, for example `.../redditclone?retryWrites=true&w=majority`. URL-encode special characters in the username and password rather than weakening the password.
 
 ## 2. Backend (Render)
 
@@ -32,15 +32,16 @@ The app has three parts: MongoDB Atlas (database), Render (API and sockets), Ver
 3. Deploy. `vercel.json` makes direct links such as `/post/123` work after a refresh.
 4. Copy the Vercel address into `FRONTEND_URL` on Render and redeploy the API.
 
-## 4. After the first deployment
+## 4. Existing data and verification
 
-Run once against the production database so older posts get a vote score:
+For an existing database, follow the backup, paused-writes and migration steps in [README.md](README.md#upgrading-an-existing-database) before switching the application over. Run from `reddit-clone-backend` with `MONGO_URI` set to the intended database:
 
 ```
-npm run migrate:scores
+npm run migrate:legacy
+npm run migrate:legacy -- --apply
 ```
 
-with `MONGO_URI` set to the production string.
+The first command is a dry run; the second applies the changes. A new empty database needs no legacy migration. Deploy the backend and frontend from the same version.
 
 ## Checks
 
