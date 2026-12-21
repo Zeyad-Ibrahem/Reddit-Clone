@@ -1,7 +1,9 @@
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
-const { skipWithoutDatabase, useTestApp, createUser } = require('./helpers');
+const { existsSync } = require('node:fs');
+const cloudinary = require('cloudinary').v2;
+const { skipWithoutDatabase, useTestApp, createUser, tokenFor } = require('./helpers');
 
 describe('profiles', { skip: skipWithoutDatabase }, () => {
   const app = useTestApp();
@@ -39,5 +41,27 @@ describe('profiles', { skip: skipWithoutDatabase }, () => {
 
   test('an unknown username returns 404', async () => {
     assert.equal((await app.api('GET', '/api/users/nobody_here')).status, 404);
+  });
+
+  test('an avatar upload saves its URL and removes the temporary file', async () => {
+    const originalUpload = cloudinary.uploader.upload;
+    let localPath;
+    cloudinary.uploader.upload = async (filePath) => {
+      localPath = filePath;
+      assert.ok(existsSync(filePath));
+      return { secure_url: 'https://example.test/avatar.png', public_id: 'avatars/new' };
+    };
+    try {
+      const form = new FormData();
+      form.append('avatar', new Blob(['avatar bytes'], { type: 'image/png' }), 'avatar.png');
+      const response = await fetch(`${app.baseUrl}/api/users/profile`, {
+        method: 'PUT', headers: { Authorization: `Bearer ${tokenFor(owner)}` }, body: form
+      });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).user.avatar, 'https://example.test/avatar.png');
+      assert.ok(!existsSync(localPath));
+    } finally {
+      cloudinary.uploader.upload = originalUpload;
+    }
   });
 });
